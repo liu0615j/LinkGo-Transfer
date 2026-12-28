@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>链行互传</title>
+<link rel="icon" href="/icon.png">
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;background:#f3f6fb;color:#17233b}
+header{display:flex;align-items:center;gap:10px;padding:14px 18px;background:#fff;border-bottom:1px solid #e3e9f4}
+header img{width:38px;height:38px;border-radius:9px}
+header h1{font-size:19px;margin:0}
+header p{margin:2px 0 0;color:#7a879c;font-size:12px}
+main{max-width:560px;margin:16px auto;padding:0 14px 40px;display:flex;flex-direction:column;gap:14px}
+.card{background:#fff;border:1px solid #e3e9f4;border-radius:16px;padding:18px}
+.card h2{font-size:16px;margin:0 0 12px}
+.bigbtn{display:block;width:100%;border:0;border-radius:14px;padding:18px;font-size:18px;font-weight:600;font-family:inherit;cursor:pointer;margin-bottom:10px}
+.bigbtn:last-child{margin-bottom:0}
+.blue{background:#2563eb;color:#fff}
+.light{background:#eef2f9;color:#1d4ed8}
+.progress{height:10px;background:#e8eef7;border-radius:6px;overflow:hidden;display:none;margin-top:14px}
+.progress i{display:block;height:100%;width:0;background:#2563eb;transition:width .15s}
+#msg{font-size:15px;margin-top:10px;min-height:22px;color:#15803d}
+.err{color:#b91c1c!important}
+.row{display:flex;gap:10px}
+.row input{flex:1;min-width:0;font-family:inherit;font-size:16px;padding:12px;border:1px solid #ccd6e6;border-radius:10px}
+.row button{border:0;border-radius:10px;padding:12px 20px;font-size:16px;background:#2563eb;color:#fff;font-family:inherit;cursor:pointer}
+ul.list{list-style:none;margin:0;padding:0}
+ul.list li{display:flex;align-items:center;gap:10px;padding:11px 2px;border-bottom:1px solid #eef2f9;font-size:15px}
+ul.list li:last-child{border-bottom:0}
+.fname{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fmeta{color:#8494ab;font-size:12px;white-space:nowrap}
+.dl{background:#2563eb;color:#fff;text-decoration:none;border-radius:9px;padding:8px 16px;font-size:15px;white-space:nowrap}
+.empty{color:#93a3ba;font-size:14px;padding:6px 2px}
+.textitem{padding:11px 2px;border-bottom:1px solid #eef2f9}
+.textitem:last-child{border-bottom:0}
+.textitem .who{font-size:12px;color:#8494ab;margin-bottom:3px}
+.textitem .body{font-size:16px;word-break:break-all;white-space:pre-wrap;flex:1}
+.textitem .body a{color:#2563eb}
+.copy{border:0;background:#eef2f9;color:#33415c;border-radius:9px;padding:8px 14px;font-size:14px;font-family:inherit;cursor:pointer;white-space:nowrap}
+.tip{color:#6b7a90;font-size:13px;line-height:1.7;text-align:center}
+</style>
+</head>
+<body>
+<header>
+  <img src="/icon.png" alt="">
+  <div><h1>链行互传</h1><p>已连上电脑 · 只走家里 Wi-Fi</p></div>
+</header>
+<main>
+  <div class="card">
+    <h2>手机发给电脑</h2>
+    <button class="bigbtn blue" id="photoBtn">选照片 / 视频</button>
+    <button class="bigbtn light" id="fileBtn">选文件</button>
+    <input type="file" id="photoInput" accept="image/*,video/*" multiple hidden>
+    <input type="file" id="fileInput" multiple hidden>
+    <div class="progress" id="prog"><i></i></div>
+    <div id="msg"></div>
+  </div>
+  <div class="card">
+    <h2>电脑发过来的文件</h2>
+    <ul class="list" id="sharedList"></ul>
+  </div>
+  <div class="card">
+    <h2>发文字 / 链接给电脑</h2>
+    <div class="row">
+      <input type="text" id="textInput" placeholder="写好点发送">
+      <button id="textBtn">发送</button>
+    </div>
+    <div id="textList" style="margin-top:8px"></div>
+  </div>
+  <div class="tip">传的时候别关这个页面，也别让手机断开 Wi-Fi。<br>传完的文件在电脑的「下载 → 链行互传」文件夹里。</div>
+</main>
+<script>
+var token=new URLSearchParams(location.search).get("t")||"";
+function esc(s){return String(s).replace(/[&<>"']/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]})}
+function fmtSize(n){if(n<1024)return n+" B";if(n<1048576)return (n/1024).toFixed(1)+" KB";if(n<1073741824)return (n/1048576).toFixed(1)+" MB";return (n/1073741824).toFixed(2)+" GB"}
+function linkify(s){return esc(s).replace(/(https?:\/\/[^\s<]+)/g,'<a href="$1" target="_blank" rel="noopener">$1</a>')}
+function upload(files){
+  if(!files||!files.length)return;
+  var fd=new FormData();
+  for(var i=0;i<files.length;i++)fd.append("file",files[i]);
+  var prog=document.getElementById("prog"),bar=prog.querySelector("i"),msg=document.getElementById("msg");
+  prog.style.display="block";bar.style.width="0";msg.className="";msg.textContent="正在传，别关页面…";
+  var xhr=new XMLHttpRequest();
+  xhr.open("POST","/api/phone/upload?t="+encodeURIComponent(token));
+  xhr.upload.onprogress=function(e){
+    if(e.lengthComputable){var p=Math.round(e.loaded/e.total*100);bar.style.width=p+"%";msg.textContent="正在传 "+p+"%，别关页面…";}
+  };
+  xhr.onload=function(){
+    prog.style.display="none";
+    try{var r=JSON.parse(xhr.responseText);
+      if(r.ok){msg.textContent="传好了 "+r.saved+" 个，在电脑的「下载 → 链行互传」里";}
+      else{msg.className="err";msg.textContent=(r.error||"没传成")+(r.saved?"（已传好 "+r.saved+" 个）":"")+"，再试一次";}
+    }catch(e){msg.className="err";msg.textContent="没传成，看看手机和电脑是不是连的同一个 Wi-Fi";}
+  };
+  xhr.onerror=function(){prog.style.display="none";msg.className="err";msg.textContent="没传成，看看手机和电脑是不是连的同一个 Wi-Fi，电脑软件别关"};
+  xhr.send(fd);
+}
+var pi=document.getElementById("photoInput"),fi=document.getElementById("fileInput");
+document.getElementById("photoBtn").onclick=function(){pi.click()};
+document.getElementById("fileBtn").onclick=function(){fi.click()};
+pi.onchange=function(){upload(pi.files);pi.value=""};
+fi.onchange=function(){upload(fi.files);fi.value=""};
+function render(s){
+  var sl=document.getElementById("sharedList");
+  sl.innerHTML=(s.shared&&s.shared.length)?s.shared.map(function(f){
+    return '<li><span class="fname">'+esc(f.name)+'</span><span class="fmeta">'+fmtSize(f.size)+'</span><a class="dl" href="/api/phone/download/'+encodeURIComponent(f.id)+'?t='+encodeURIComponent(token)+'">下载</a></li>';
+  }).join(""):'<li class="empty">电脑还没发文件，在电脑上把文件拖进软件，这里就会出现</li>';
+  var tl=document.getElementById("textList");
+  tl.innerHTML=(s.texts&&s.texts.length)?s.texts.map(function(t){
+    return '<div class="textitem"><div class="who">'+(t.from==="pc"?"电脑发的":"手机发的")+" · "+esc(t.time)+'</div><div style="display:flex;gap:10px;align-items:flex-start"><div class="body">'+linkify(t.text)+'</div><button class="copy" data-copy="'+esc(t.text)+'">复制</button></div></div>';
+  }).join(""):'<div class="empty">还没有文字</div>';
+  tl.querySelectorAll("[data-copy]").forEach(function(b){
+    b.onclick=function(){
+      var txt=b.getAttribute("data-copy");
+      if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(txt);}
+      else{var ta=document.createElement("textarea");ta.value=txt;document.body.appendChild(ta);ta.select();try{document.execCommand("copy")}catch(e){}ta.remove();}
+      b.textContent="已复制";setTimeout(function(){b.textContent="复制"},1200);
+    };
+  });
+}
+function poll(){
+  fetch("/api/phone/state?t="+encodeURIComponent(token)).then(function(r){return r.json()}).then(render).catch(function(){});
+}
+function sendText(){
+  var inp=document.getElementById("textInput"),v=inp.value.trim();
+  if(!v)return;
+  fetch("/api/phone/text?t="+encodeURIComponent(token),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({text:v})})
+    .then(function(){inp.value="";poll()});
+}
+document.getElementById("textBtn").onclick=sendText;
+document.getElementById("textInput").addEventListener("keydown",function(e){if(e.key==="Enter")sendText()});
+poll();setInterval(poll,3000);
+</script>
+</body>
+</html>

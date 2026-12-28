@@ -1,0 +1,399 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>链行互传</title>
+<link rel="icon" href="/icon.png">
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:"Microsoft YaHei","PingFang SC",sans-serif;background:#f3f6fb;color:#17233b}
+header{display:flex;align-items:center;gap:12px;padding:16px 24px;background:#fff;border-bottom:1px solid #e3e9f4}
+header img{width:42px;height:42px;border-radius:10px}
+header h1{font-size:21px;margin:0}
+header .ver{color:#7a879c;font-size:13px;margin-top:2px}
+header .sp{flex:1}
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%;background:#c3ccd9;margin-right:6px;vertical-align:1px}
+.dot.on{background:#22c55e}
+#phoneState{font-size:14px;color:#52627a}
+button{font-family:inherit;cursor:pointer;border:0;border-radius:10px;padding:10px 18px;font-size:15px}
+.btn{background:#2563eb;color:#fff}
+.btn:hover{background:#1d4ed8}
+.btn-ghost{background:#eef2f9;color:#33415c}
+.btn-ghost:hover{background:#e0e8f5}
+.btn-quit{background:#fff;color:#b91c1c;border:1px solid #f0c9c9}
+main{max-width:1080px;margin:22px auto;padding:0 18px 40px;display:grid;grid-template-columns:340px 1fr;gap:18px;align-items:start}
+.card{background:#fff;border:1px solid #e3e9f4;border-radius:16px;padding:20px}
+.card h2{font-size:16px;margin:0 0 14px}
+.qr-card{text-align:center}
+#qr{width:250px;height:250px;margin:6px auto 12px;display:flex;align-items:center;justify-content:center;background:#fff}
+#qr img,#qr canvas{width:250px!important;height:250px!important}
+.qr-tip{font-size:16px;font-weight:600;margin:4px 0 6px}
+.qr-sub{color:#6b7a90;font-size:13px;line-height:1.6}
+#addrUrl{word-break:break-all;background:#f3f6fb;border-radius:8px;padding:8px 10px;font-size:13px;color:#33415c;margin-top:12px}
+#addrPick{margin-top:10px;display:none}
+#addrPick label{font-size:13px;color:#6b7a90}
+#addrPick select{font-family:inherit;font-size:14px;padding:6px;border-radius:8px;border:1px solid #ccd6e6;max-width:100%}
+.drop{border:2px dashed #b9c8e2;border-radius:14px;padding:26px 16px;text-align:center;color:#52627a;cursor:pointer;transition:.15s}
+.drop:hover,.drop.over{border-color:#2563eb;background:#eff5ff;color:#1d4ed8}
+.drop .big{font-size:17px;font-weight:600;color:#17233b;margin-bottom:5px}
+.drop.over .big{color:#1d4ed8}
+.progress{height:10px;background:#e8eef7;border-radius:6px;overflow:hidden;display:none;margin-top:14px}
+.progress i{display:block;height:100%;width:0;background:#2563eb;transition:width .15s}
+#sendMsg,#recvMsg{font-size:14px;margin-top:10px;min-height:20px;color:#15803d}
+.err{color:#b91c1c!important}
+.row{display:flex;gap:10px}
+.row input[type=text]{flex:1;font-family:inherit;font-size:15px;padding:10px 12px;border:1px solid #ccd6e6;border-radius:10px;min-width:0}
+ul.list{list-style:none;margin:0;padding:0}
+ul.list li{display:flex;align-items:center;gap:10px;padding:10px 2px;border-bottom:1px solid #eef2f9;font-size:14px}
+ul.list li:last-child{border-bottom:0}
+.fname{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.openable{cursor:pointer;color:#1d4ed8}
+.openable:hover{text-decoration:underline}
+.fmeta{color:#8494ab;font-size:12px;white-space:nowrap}
+.empty{color:#93a3ba;font-size:14px;padding:8px 2px}
+.textitem{padding:10px 2px;border-bottom:1px solid #eef2f9}
+.textitem:last-child{border-bottom:0}
+.textitem .who{font-size:12px;color:#8494ab;margin-bottom:3px}
+.textitem .body{font-size:15px;word-break:break-all;white-space:pre-wrap}
+.textitem .body a{color:#2563eb}
+.copy{padding:5px 12px;font-size:13px}
+.del{color:#b91c1c}
+.dir{color:#6b7a90;font-size:13px;word-break:break-all}
+.stack{display:flex;flex-direction:column;gap:18px}
+@media(max-width:820px){main{grid-template-columns:1fr}}
+#viewer{position:fixed;inset:0;background:rgba(10,16,30,.88);display:none;flex-direction:column;z-index:50}
+#viewer.open{display:flex}
+.viewer-bar{display:flex;align-items:center;gap:10px;padding:12px 16px;color:#fff}
+.viewer-bar .vname{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:15px}
+.viewer-bar button{background:#2b3a55;color:#fff;padding:8px 16px}
+.viewer-bar button:hover{background:#3a4e72}
+.viewer-body{flex:1;overflow:auto;display:flex;align-items:flex-start;justify-content:center;padding:10px}
+.viewer-body img,.viewer-body video{display:block;background:#000;cursor:grab;object-fit:contain}
+.viewer-body video{aspect-ratio:16/9}
+.viewer-body img:active{cursor:grabbing}
+.stage{position:relative;line-height:0;flex:none}
+.rz{position:absolute;z-index:3}
+.rz-n{top:-8px;left:16px;right:16px;height:16px;cursor:ns-resize}
+.rz-s{bottom:-8px;left:16px;right:16px;height:16px;cursor:ns-resize}
+.rz-w{left:-8px;top:16px;bottom:16px;width:16px;cursor:ew-resize}
+.rz-e{right:-8px;top:16px;bottom:16px;width:16px;cursor:ew-resize}
+.rz-nw{top:-8px;left:-8px;width:24px;height:24px;cursor:nwse-resize}
+.rz-se{bottom:-8px;right:-8px;width:24px;height:24px;cursor:nwse-resize}
+.rz-ne{top:-8px;right:-8px;width:24px;height:24px;cursor:nesw-resize}
+.rz-sw{bottom:-8px;left:-8px;width:24px;height:24px;cursor:nesw-resize}
+#zoomPct{color:#c7d3e8;font-size:14px;min-width:52px;text-align:center}
+</style>
+</head>
+<body>
+<header>
+  <img src="/icon.png" alt="">
+  <div><h1>链行互传</h1><div class="ver" id="ver"></div></div>
+  <div class="sp"></div>
+  <div id="phoneState"><span class="dot" id="phoneDot"></span>手机还没连上</div>
+  <button class="btn-quit" id="quitBtn">退出软件</button>
+</header>
+<main>
+  <div class="card qr-card">
+    <div class="qr-tip">手机扫这个码</div>
+    <div id="qr"></div>
+    <div class="qr-sub">手机和电脑连<b>同一个 Wi-Fi</b>，用相机或微信扫一扫，<br>就能传照片、视频、文件和文字，不用装 App。<br><b>手机开着代理要先关掉再扫</b>，不然打不开。</div>
+    <div id="addrUrl"></div>
+    <div id="addrPick"><label>扫不开就换一个地址：</label><br><select id="addrSel"></select></div>
+  </div>
+  <div class="stack">
+    <div class="card">
+      <h2>电脑发给手机</h2>
+      <div class="drop" id="drop">
+        <div class="big">把文件拖到这里，或点这里选文件</div>
+        <div>照片、视频、文档都可以，选好后手机上点一下就能下载</div>
+      </div>
+      <input type="file" id="fileInput" multiple hidden>
+      <div class="progress" id="sendProg"><i></i></div>
+      <div id="sendMsg"></div>
+      <ul class="list" id="sharedList"></ul>
+    </div>
+    <div class="card">
+      <h2>发文字 / 链接</h2>
+      <div class="row">
+        <input type="text" id="textInput" placeholder="写好点发送，手机上就能复制">
+        <button class="btn" id="textBtn">发送</button>
+      </div>
+      <div id="textList"></div>
+    </div>
+    <div class="card">
+      <h2>手机传过来的</h2>
+      <ul class="list" id="recvList"></ul>
+      <div style="display:flex;align-items:center;gap:12px;margin-top:12px">
+        <button class="btn-ghost" id="openFolderBtn">打开接收文件夹</button>
+        <button class="btn-ghost" id="chooseFolderBtn">换个保存文件夹</button>
+        <span class="dir" id="recvDir"></span>
+      </div>
+    </div>
+  </div>
+</main>
+<div id="viewer">
+  <div class="viewer-bar">
+    <span class="vname" id="viewerName"></span>
+    <button id="zoomOut">－ 缩小</button>
+    <span id="zoomPct">适应窗口</span>
+    <button id="zoomIn">＋ 放大</button>
+    <button id="zoomFit">适应窗口</button>
+    <span style="color:#8fa3c4;font-size:13px">拉照片四边和四角改大小 · 中间拖动 · 滚轮调大小</span>
+    <button id="viewerClose">关闭</button>
+  </div>
+  <div class="viewer-body" id="viewerBody"></div>
+</div>
+<script src="/qrcode.js"></script>
+<script>
+var state=null, curAddr="";
+function esc(s){return String(s).replace(/[&<>"']/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]})}
+function fmtSize(n){if(n<1024)return n+" B";if(n<1048576)return (n/1024).toFixed(1)+" KB";if(n<1073741824)return (n/1048576).toFixed(1)+" MB";return (n/1073741824).toFixed(2)+" GB"}
+function linkify(s){return esc(s).replace(/(https?:\/\/[^\s<]+)/g,'<a href="$1" target="_blank" rel="noopener">$1</a>')}
+function drawQR(url){
+  var box=document.getElementById("qr");box.innerHTML="";
+  try{new QRCode(box,{text:url,width:250,height:250,correctLevel:QRCode.CorrectLevel.M});}
+  catch(e){box.textContent="二维码生成失败，请在手机浏览器输入下面地址";}
+  document.getElementById("addrUrl").textContent=url;
+}
+function render(){
+  if(!state)return;
+  document.getElementById("ver").textContent="版本 "+state.version+" · 只走家里 Wi-Fi，不上传到网上";
+  var dot=document.getElementById("phoneDot");
+  dot.className="dot"+(state.phoneOnline?" on":"");
+  document.getElementById("phoneState").lastChild.textContent=state.phoneOnline?"手机已连上":"手机还没连上";
+  var addrs=state.addresses||[];
+  var sel=document.getElementById("addrSel");
+  if(addrs.length===0){
+    document.getElementById("qr").innerHTML='<div style="color:#b91c1c;padding:20px">没找到 Wi-Fi 地址<br>请先让电脑连上家里 Wi-Fi，再重新打开软件</div>';
+    document.getElementById("addrUrl").textContent="";
+  }else{
+    if(!curAddr||!addrs.some(function(a){return a.url===curAddr}))curAddr=addrs[0].url;
+    var opts=addrs.map(function(a){return '<option value="'+esc(a.url)+'"'+(a.url===curAddr?" selected":"")+'>'+esc(a.ip)+"（"+esc(a.name)+"）</option>"}).join("");
+    if(sel.innerHTML!==opts)sel.innerHTML=opts;
+    document.getElementById("addrPick").style.display=addrs.length>1?"block":"none";
+    if(document.getElementById("addrUrl").textContent!==curAddr)drawQR(curAddr);
+  }
+  document.getElementById("recvDir").textContent="保存在："+state.recvDir;
+  var rl=document.getElementById("recvList");
+  rl.innerHTML=(state.received&&state.received.length)?state.received.map(function(f){
+    var href='/api/received-file?name='+encodeURIComponent(f.name);
+    return '<li><a class="fname openable" href="'+href+'" target="_blank" rel="noopener" data-view="'+esc(f.name)+'" title="点一下打开">'+esc(f.name)+'</a><span class="fmeta">'+fmtSize(f.size)+" · "+esc(f.time)+'</span><a class="btn-ghost copy" style="text-decoration:none" href="'+href+'" target="_blank" rel="noopener" data-view="'+esc(f.name)+'">打开</a><button class="btn-ghost copy del" data-del="'+esc(f.name)+'">删除</button></li>';
+  }).join(""):'<li class="empty">还没有收到文件，手机扫码后选照片就能传过来</li>';
+  rl.querySelectorAll("[data-del]").forEach(function(b){
+    b.onclick=function(){
+      if(!confirm("把「"+b.getAttribute("data-del")+"」从电脑上删掉？删了就没了。"))return;
+      fetch("/api/delete-received",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({name:b.getAttribute("data-del")})})
+        .then(function(r){return r.json()}).then(function(r){if(!r.ok)alert(r.error||"没删掉");poll();});
+    };
+  });
+  var sl=document.getElementById("sharedList");
+  sl.innerHTML=(state.shared&&state.shared.length)?state.shared.map(function(f){
+    return '<li><span class="fname">'+esc(f.name)+'</span><span class="fmeta">'+fmtSize(f.size)+' · 手机上可下载</span><button class="btn-ghost copy del" data-delshared="'+esc(f.id)+'">撤下</button></li>';
+  }).join(""):"";
+  sl.querySelectorAll("[data-delshared]").forEach(function(b){
+    b.onclick=function(){
+      fetch("/api/delete-shared",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({id:b.getAttribute("data-delshared")})})
+        .then(function(){poll();});
+    };
+  });
+  var tl=document.getElementById("textList");
+  tl.innerHTML=(state.texts&&state.texts.length)?state.texts.map(function(t){
+    return '<div class="textitem"><div class="who">'+(t.from==="pc"?"电脑发的":"手机发的")+" · "+esc(t.time)+'</div><div style="display:flex;gap:10px;align-items:flex-start"><div class="body" style="flex:1">'+linkify(t.text)+'</div><button class="btn-ghost copy" data-copy="'+esc(t.text)+'">复制</button></div></div>';
+  }).join(""):'<div class="empty">还没有文字，上面写好发送，手机上就能复制；手机发的文字也会出现在这里</div>';
+  tl.querySelectorAll("[data-copy]").forEach(function(b){
+    b.onclick=function(){navigator.clipboard&&navigator.clipboard.writeText(b.getAttribute("data-copy"));b.textContent="已复制";setTimeout(function(){b.textContent="复制"},1200)};
+  });
+}
+function poll(){
+  fetch("/api/state").then(function(r){return r.json()}).then(function(s){state=s;render()}).catch(function(){});
+}
+document.getElementById("addrSel").onchange=function(){curAddr=this.value;drawQR(curAddr)};
+function upload(files){
+  if(!files||!files.length)return;
+  var fd=new FormData();
+  for(var i=0;i<files.length;i++)fd.append("file",files[i]);
+  var prog=document.getElementById("sendProg"),bar=prog.querySelector("i"),msg=document.getElementById("sendMsg");
+  prog.style.display="block";bar.style.width="0";msg.className="";msg.textContent="正在准备…";
+  var xhr=new XMLHttpRequest();
+  xhr.open("POST","/api/share");
+  xhr.upload.onprogress=function(e){if(e.lengthComputable)bar.style.width=Math.round(e.loaded/e.total*100)+"%"};
+  xhr.onload=function(){
+    prog.style.display="none";
+    try{var r=JSON.parse(xhr.responseText);
+      if(r.ok){msg.textContent="已准备好 "+r.saved+" 个文件，手机页面上点一下就能下载";}
+      else{msg.className="err";msg.textContent=r.error||"没成功，再试一次";}
+    }catch(e){msg.className="err";msg.textContent="没成功，再试一次";}
+    poll();
+  };
+  xhr.onerror=function(){prog.style.display="none";msg.className="err";msg.textContent="没成功，再试一次"};
+  xhr.send(fd);
+}
+var drop=document.getElementById("drop"),fi=document.getElementById("fileInput");
+drop.onclick=function(){fi.click()};
+fi.onchange=function(){upload(fi.files);fi.value=""};
+["dragenter","dragover"].forEach(function(ev){drop.addEventListener(ev,function(e){e.preventDefault();drop.classList.add("over")})});
+["dragleave","drop"].forEach(function(ev){drop.addEventListener(ev,function(e){e.preventDefault();drop.classList.remove("over")})});
+drop.addEventListener("drop",function(e){upload(e.dataTransfer.files)});
+function sendText(){
+  var inp=document.getElementById("textInput"),v=inp.value.trim();
+  if(!v)return;
+  fetch("/api/text",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({text:v})})
+    .then(function(){inp.value="";poll()});
+}
+document.getElementById("textBtn").onclick=sendText;
+document.getElementById("textInput").addEventListener("keydown",function(e){if(e.key==="Enter")sendText()});
+document.getElementById("openFolderBtn").onclick=function(){fetch("/api/open-folder",{method:"POST"})};
+document.getElementById("chooseFolderBtn").onclick=function(){
+  var b=this;b.disabled=true;b.textContent="在弹出的窗口里选…";
+  fetch("/api/choose-folder",{method:"POST"}).then(function(r){return r.json()}).then(function(r){
+    b.disabled=false;b.textContent="换个保存文件夹";
+    if(r.ok){alert("以后手机传过来的文件就存在这里：\n"+r.recvDir);poll();}
+    else if(!r.cancelled){alert(r.error||"没选上，再点一次试试");}
+  }).catch(function(){b.disabled=false;b.textContent="换个保存文件夹";});
+};
+document.getElementById("quitBtn").onclick=function(){
+  if(!confirm("退出后手机就传不了了，确定退出吗？"))return;
+  fetch("/api/quit",{method:"POST"}).then(function(){
+    document.body.innerHTML='<div style="text-align:center;padding:80px 20px;font-family:sans-serif"><h2>已退出</h2><p>下次双击「链行互传」就能再打开，这个页面可以关掉了。</p></div>';
+  });
+};
+
+// 照片/视频在页面里打开预览，能放大缩小，不再满屏没法调。
+var viewerScale=0; // 0 = 适应窗口
+var panX=0,panY=0;
+function isViewable(name){return /\.(jpe?g|png|gif|webp|bmp|mp4|webm|mov)$/i.test(name)}
+function applyZoom(){
+  var el=document.querySelector("#viewerBody img,#viewerBody video");
+  var pct=document.getElementById("zoomPct");
+  if(!el)return;
+  var stage=document.querySelector("#viewerBody .stage");
+  if(viewerScale===0){
+    if(stage){stage.style.width="auto";stage.style.maxWidth="100%";}
+    el.style.width="auto";el.style.height="auto";el.style.maxWidth="100%";el.style.maxHeight="calc(100vh - 170px)";
+    pct.textContent="适应窗口";
+  }else{
+    // 宽度加在外框上，照片/视频宽度跟外框走、高度自动，保持原比例不拉变形。
+    if(stage){stage.style.width=viewerScale+"%";stage.style.maxWidth="none";}
+    el.style.width="100%";el.style.height="auto";el.style.maxWidth="none";el.style.maxHeight="none";
+    pct.textContent=viewerScale+"%";
+  }
+  if(stage)stage.style.transform="translate("+panX+"px,"+panY+"px)";
+}
+function openViewer(name){
+  var body=document.getElementById("viewerBody");
+  var src="/api/received-file?name="+encodeURIComponent(name);
+  document.getElementById("viewerName").textContent=name;
+  if(/\.(mp4|webm|mov)$/i.test(name)){body.innerHTML='<div class="stage"><video src="'+src+'" autoplay loop></video><div class="rz rz-n" data-rz="n"></div><div class="rz rz-s" data-rz="s"></div><div class="rz rz-w" data-rz="w"></div><div class="rz rz-e" data-rz="e"></div><div class="rz rz-nw" data-rz="nw"></div><div class="rz rz-ne" data-rz="ne"></div><div class="rz rz-sw" data-rz="sw"></div><div class="rz rz-se" data-rz="se"></div></div>';}
+  else{body.innerHTML='<div class="stage"><img src="'+src+'" alt="" draggable="false"><div class="rz rz-n" data-rz="n"></div><div class="rz rz-s" data-rz="s"></div><div class="rz rz-w" data-rz="w"></div><div class="rz rz-e" data-rz="e"></div><div class="rz rz-nw" data-rz="nw"></div><div class="rz rz-ne" data-rz="ne"></div><div class="rz rz-sw" data-rz="sw"></div><div class="rz rz-se" data-rz="se"></div></div>';}
+  viewerScale=0;panX=0;panY=0;
+  document.getElementById("viewer").className="open";
+  var el=body.querySelector("img,video");
+  if(el){
+    var fixRatio=function(){
+      var w=el.videoWidth||el.naturalWidth, h=el.videoHeight||el.naturalHeight;
+      if(w&&h)el.style.aspectRatio=w+" / "+h;
+      applyZoom();
+    };
+    el.addEventListener("loadedmetadata",fixRatio);
+    el.addEventListener("load",fixRatio);
+    fixRatio();
+  }
+  applyZoom();
+}
+function closeViewer(){
+  document.getElementById("viewer").className="";
+  document.getElementById("viewerBody").innerHTML="";
+}
+document.addEventListener("click",function(e){
+  var a=e.target.closest?e.target.closest("[data-view]"):null;
+  if(a&&isViewable(a.getAttribute("data-view"))){e.preventDefault();openViewer(a.getAttribute("data-view"));}
+});
+document.getElementById("viewerClose").onclick=closeViewer;
+document.getElementById("viewer").addEventListener("click",function(e){if(e.target===this)closeViewer();});
+document.addEventListener("keydown",function(e){if(e.key==="Escape")closeViewer();});
+document.getElementById("zoomIn").onclick=function(){viewerScale=viewerScale===0?125:Math.min(800,viewerScale+25);applyZoom();};
+document.getElementById("zoomOut").onclick=function(){viewerScale=viewerScale===0?75:Math.max(5,viewerScale-25);applyZoom();};
+document.getElementById("zoomFit").onclick=function(){viewerScale=0;panX=0;panY=0;applyZoom();};
+
+// 鼠标滚轮调大小，按住照片拖动看放大的部分。
+document.getElementById("viewerBody").addEventListener("wheel",function(e){
+  e.preventDefault();
+  var cur=viewerScale===0?100:viewerScale;
+  cur+=e.deltaY<0?10:-10;
+  viewerScale=Math.max(5,Math.min(800,cur));
+  applyZoom();
+},{passive:false});
+(function(){
+  // 用 Pointer 事件拖动：按住照片任意位置拉，橙色圆点拉大小。
+  var drag=null;
+  var body=document.getElementById("viewerBody");
+  body.style.touchAction="none";
+  body.addEventListener("contextmenu",function(e){e.preventDefault();});
+  body.addEventListener("pointerdown",function(e){
+    var el=document.querySelector("#viewerBody img,#viewerBody video");
+    if(!el)return;
+    var rz=e.target.getAttribute?e.target.getAttribute("data-rz"):null;
+    // 视频底部是播放条，那一块留给播放/进度，不要拖动抢走。
+    if(!rz&&el.tagName==="VIDEO"){
+      var rect=el.getBoundingClientRect();
+      if(e.clientY>rect.bottom-48)return;
+    }
+    e.preventDefault();
+    if(rz){
+      drag={mode:"resize",dir:rz,x:e.clientX,y:e.clientY,px:panX,py:panY,
+        w:el.clientWidth,h:el.clientHeight,
+        scale:viewerScale===0?Math.round(el.clientWidth/body.clientWidth*100):viewerScale};
+    }else{
+      drag={mode:"pan",x:e.clientX,y:e.clientY,px:panX,py:panY};
+    }
+    if(body.setPointerCapture){try{body.setPointerCapture(e.pointerId);}catch(err){}}
+  });
+  body.addEventListener("pointermove",function(e){
+    if(!drag)return;
+    e.preventDefault();
+    if(drag.mode==="pan"){
+      panX=drag.px+(e.clientX-drag.x);
+      panY=drag.py+(e.clientY-drag.y);
+    }else{
+      // 拉四边/四角改大小，保持原比例；拉左边/上边时对边不动。
+      var dx=e.clientX-drag.x, dy=e.clientY-drag.y;
+      var aspect=drag.w/Math.max(1,drag.h);
+      var dw=0;
+      if(drag.dir.indexOf("e")>=0)dw+=dx;
+      if(drag.dir.indexOf("w")>=0)dw-=dx;
+      if(drag.dir==="s")dw+=dy*aspect;
+      if(drag.dir==="n")dw-=dy*aspect;
+      if(drag.dir==="se"||drag.dir==="sw")dw+=dy*aspect*0.5;
+      if(drag.dir==="ne"||drag.dir==="nw")dw-=dy*aspect*0.5;
+      var newW=Math.max(40,drag.w+dw);
+      viewerScale=Math.max(5,Math.min(800,Math.round(drag.scale*newW/drag.w)));
+      var realW=drag.w*viewerScale/drag.scale;
+      var realH=realW/aspect;
+      panX=drag.px;panY=drag.py;
+      if(drag.dir.indexOf("w")>=0)panX=drag.px+(drag.w-realW);
+      if(drag.dir.indexOf("n")>=0)panY=drag.py+(drag.h-realH);
+    }
+    applyZoom();
+  });
+  function endDrag(e){
+    if(drag&&drag.mode==="pan"&&Math.abs(e.clientX-drag.x)<5&&Math.abs(e.clientY-drag.y)<5){
+      var v=document.querySelector("#viewerBody video");
+      if(v){if(v.paused)v.play();else v.pause();}
+    }
+    drag=null;
+  }
+  body.addEventListener("pointerup",endDrag);
+  body.addEventListener("pointercancel",endDrag);
+})();
+
+document.getElementById("viewerBody").addEventListener("dblclick",function(e){
+  if(e.target.tagName!=="IMG")return;
+  if(viewerScale===0||viewerScale<150){viewerScale=200;}
+  else{viewerScale=0;panX=0;panY=0;}
+  applyZoom();
+});
+poll();setInterval(poll,2000);
+</script>
+</body>
+</html>
