@@ -234,6 +234,11 @@ func TestRootPages(t *testing.T) {
 	if !strings.Contains(buf.String(), "手机扫这个码") {
 		t.Fatal("panel not served on loopback")
 	}
+	for _, want := range []string{"删除选中的", "清空全部", "撤下选中的", "全部撤下", "data-recvcheck", "data-sharedcheck"} {
+		if !strings.Contains(buf.String(), want) {
+			t.Fatalf("panel missing %q", want)
+		}
+	}
 }
 
 func TestOpenReceivedRejectsUnknown(t *testing.T) {
@@ -381,5 +386,132 @@ func TestDeleteReceivedAndShared(t *testing.T) {
 	_, shared, _, _ = a.snapshot()
 	if len(shared) != 0 {
 		t.Fatalf("shared after delete %+v", shared)
+	}
+}
+
+func TestDeleteBatchReceivedAndShared(t *testing.T) {
+	a := newTestApp(t)
+	srv := httptest.NewServer(a.routes())
+	defer srv.Close()
+
+	post := func(path, body string) (bool, int) {
+		t.Helper()
+		resp, err := http.Post(srv.URL+path, "application/json", strings.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		var r struct {
+			OK      bool `json:"ok"`
+			Deleted int  `json:"deleted"`
+		}
+		if err := json.NewDecoder(resp.Body).Decode(&r); err != nil {
+			t.Fatal(err)
+		}
+		return r.OK, r.Deleted
+	}
+
+	// 手机传 3 个文件过来，勾选删 2 个，再清空剩下的 1 个。
+	body, ctype := multipartBody(t, map[string]string{"一.jpg": "1", "二.jpg": "2", "三.jpg": "3"})
+	resp, err := http.Post(srv.URL+"/api/phone/upload?t=testtoken123", ctype, body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if ok, _ := post("/api/delete-received-batch", `{"names":[]}`); ok {
+		t.Fatal("empty selection should fail")
+	}
+	ok, deleted := post("/api/delete-received-batch", `{"names":["一.jpg","三.jpg"]}`)
+	if !ok || deleted != 2 {
+		t.Fatalf("batch delete ok=%v deleted=%d", ok, deleted)
+	}
+	for _, gone := range []string{"一.jpg", "三.jpg"} {
+		if _, err := os.Stat(filepath.Join(a.recvDir, gone)); !os.IsNotExist(err) {
+			t.Fatalf("%s still there: %v", gone, err)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(a.recvDir, "二.jpg")); err != nil {
+		t.Fatalf("二.jpg should stay: %v", err)
+	}
+	received, _, _, _ := a.snapshot()
+	if len(received) != 1 || received[0].Name != "二.jpg" {
+		t.Fatalf("received after batch %+v", received)
+	}
+	ok, deleted = post("/api/delete-received-batch", `{"all":true}`)
+	if !ok || deleted != 1 {
+		t.Fatalf("clear all ok=%v deleted=%d", ok, deleted)
+	}
+	if _, err := os.Stat(filepath.Join(a.recvDir, "二.jpg")); !os.IsNotExist(err) {
+		t.Fatalf("二.jpg still there: %v", err)
+	}
+	received, _, _, _ = a.snapshot()
+	if len(received) != 0 {
+		t.Fatalf("received after clear %+v", received)
+	}
+
+	// 电脑发 3 个给手机，勾选撤 1 个，再全部撤下。
+	body, ctype = multipartBody(t, map[string]string{"甲.txt": "a", "乙.txt": "b", "丙.txt": "c"})
+	resp, err = http.Post(srv.URL+"/api/share", ctype, body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	_, shared, _, _ := a.snapshot()
+	if len(shared) != 3 {
+		t.Fatalf("shared %+v", shared)
+	}
+	ok, deleted = post("/api/delete-shared-batch", `{"ids":["`+shared[0].ID+`"]}`)
+	if !ok || deleted != 1 {
+		t.Fatalf("batch unshare ok=%v deleted=%d", ok, deleted)
+	}
+	_, shared, _, _ = a.snapshot()
+	if len(shared) != 2 {
+		t.Fatalf("shared after batch %+v", shared)
+	}
+	ok, deleted = post("/api/delete-shared-batch", `{"all":true}`)
+	if !ok || deleted != 2 {
+		t.Fatalf("unshare all ok=%v deleted=%d", ok, deleted)
+	}
+	_, shared, _, _ = a.snapshot()
+	if len(shared) != 0 {
+		t.Fatalf("shared after clear %+v", shared)
+	}
+}
+
+func TestDeleteText(t *testing.T) {
+	a := newTestApp(t)
+	srv := httptest.NewServer(a.routes())
+	defer srv.Close()
+	for _, txt := range []string{"第一条", "第二条"} {
+		resp, err := http.Post(srv.URL+"/api/text", "application/json",
+			strings.NewReader(`{"text":"`+txt+`"}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+	}
+	_, _, texts, _ := a.snapshot()
+	if len(texts) != 2 {
+		t.Fatalf("应有 2 条文字, got %d", len(texts))
+	}
+	resp, err := http.Post(srv.URL+"/api/delete-text", "application/json",
+		strings.NewReader(`{"id":"`+texts[0].ID+`"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	_, _, texts, _ = a.snapshot()
+	if len(texts) != 1 || texts[0].Text != "第一条" {
+		t.Fatalf("删一条后应剩第一条, got %+v", texts)
+	}
+	resp, err = http.Post(srv.URL+"/api/delete-text", "application/json",
+		strings.NewReader(`{"all":true}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	_, _, texts, _ = a.snapshot()
+	if len(texts) != 0 {
+		t.Fatalf("清空后应为 0 条, got %d", len(texts))
 	}
 }

@@ -24,7 +24,7 @@ import (
 
 const (
 	AppName    = "链行互传"
-	AppVersion = "0.1.18"
+	AppVersion = "0.1.23"
 	basePort   = 18769
 )
 
@@ -67,6 +67,9 @@ type app struct {
 	recvDir   string
 	sharedDir string
 
+	showMu     sync.Mutex
+	showWindow func()
+
 	mu        sync.Mutex
 	received  []fileItem
 	shared    []fileItem
@@ -79,17 +82,27 @@ type app struct {
 
 func main() {
 	noOpen := flag.Bool("no-open", false, "不自动打开面板（测试用）")
+	browserFlag := flag.Bool("browser", false, "改用系统浏览器打开面板（排查用）")
 	portFlag := flag.Int("port", basePort, "端口")
 	recvFlag := flag.String("recv-dir", "", "接收目录（测试用）")
 	flag.Parse()
 
-	// 已有实例在运行就只打开它的面板，不再开第二个。
-	for p := *portFlag; p < *portFlag+10; p++ {
-		if pingInstance(p) {
-			if !*noOpen {
-				openURL(fmt.Sprintf("http://127.0.0.1:%d/", p))
+	// 已有新版独立窗口在运行就把它唤到前面，不再开第二个；
+	// 只有旧版在后台时不退回浏览器，直接开新版独立窗口（换个空端口）。
+	if !*noOpen && !*browserFlag {
+		for p := *portFlag; p < *portFlag+10; p++ {
+			if pingInstance(p) && showInstance(p) {
+				return
 			}
-			return
+		}
+	} else {
+		for p := *portFlag; p < *portFlag+10; p++ {
+			if pingInstance(p) {
+				if *browserFlag {
+					openURL(fmt.Sprintf("http://127.0.0.1:%d/", p))
+				}
+				return
+			}
 		}
 	}
 
@@ -136,13 +149,26 @@ func main() {
 	}
 
 	a.srv = &http.Server{Handler: a.routes()}
-	if !*noOpen {
-		go func() {
-			time.Sleep(300 * time.Millisecond)
-			openURL(fmt.Sprintf("http://127.0.0.1:%d/", a.port))
-		}()
+	go func() { _ = a.srv.Serve(ln) }()
+	url := fmt.Sprintf("http://127.0.0.1:%d/", a.port)
+	if *noOpen {
+		select {}
 	}
-	_ = a.srv.Serve(ln)
+	if *browserFlag {
+		openURL(url)
+		select {}
+	}
+	configDir, err := os.UserConfigDir()
+	if err != nil || configDir == "" {
+		configDir = os.TempDir()
+	}
+	// 独立窗口打开面板，不进浏览器；关掉窗口就是退出软件。
+	// 手机扫码页不受影响，照常走局域网。
+	if err := runPanelWindow(url, filepath.Join(configDir, "LinkGoTransfer"), a.registerShow); err != nil {
+		openURL(url)
+		select {}
+	}
+	_ = a.srv.Close()
 }
 
 func newToken() string {
@@ -190,7 +216,11 @@ func (a *app) routes() http.Handler {
 	mux.HandleFunc("/api/choose-folder", a.localOnly(a.handleChooseFolder))
 	mux.HandleFunc("/api/received-file", a.localOnly(a.handleReceivedFile))
 	mux.HandleFunc("/api/delete-received", a.localOnly(a.handleDeleteReceived))
+	mux.HandleFunc("/api/delete-received-batch", a.localOnly(a.handleDeleteReceivedBatch))
 	mux.HandleFunc("/api/delete-shared", a.localOnly(a.handleDeleteShared))
+	mux.HandleFunc("/api/delete-shared-batch", a.localOnly(a.handleDeleteSharedBatch))
+	mux.HandleFunc("/api/delete-text", a.localOnly(a.handleDeleteText))
+	mux.HandleFunc("/api/window/show", a.localOnly(a.handleWindowShow))
 	mux.HandleFunc("/api/quit", a.localOnly(a.handleQuit))
 
 	mux.HandleFunc("/api/phone/state", a.phoneOnly(a.handlePhoneState))
@@ -754,6 +784,99 @@ func (a *app) handleDeleteShared(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]any{"ok": true})
 }
 
+// handleDeleteReceivedBatch 一次删掉勾选的多个收到文件，或清空全部。
+// 只删清单里有的文件；删不掉的（比如正打开着）留在清单里并报回来。
+func (a *app) handleDeleteReceivedBatch(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method", http.StatusMethodNotAllowed)
+		return
+	}
+	var body struct {
+		Names []string `json:"names"`
+		All   bool     `json:"all"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&body); err != nil {
+		writeJSON(w, map[string]any{"ok": false, "error": "没说清删哪些文件"})
+		return
+	}
+	want := make(map[string]bool, len(body.Names))
+	for _, n := range body.Names {
+		want[n] = true
+	}
+	if !body.All && len(want) == 0 {
+		writeJSON(w, map[string]any{"ok": false, "error": "还没勾选要删的文件"})
+		return
+	}
+	a.mu.Lock()
+	var targets, kept []fileItem
+	for _, f := range a.received {
+		if body.All || want[f.Name] {
+			targets = append(targets, f)
+		} else {
+			kept = append(kept, f)
+		}
+	}
+	a.received = kept
+	a.mu.Unlock()
+	deleted := 0
+	var failed []fileItem
+	for _, f := range targets {
+		if err := os.Remove(f.path); err != nil && !os.IsNotExist(err) {
+			failed = append(failed, f)
+			continue
+		}
+		deleted++
+	}
+	if len(failed) > 0 {
+		a.mu.Lock()
+		a.received = append(failed, a.received...)
+		a.mu.Unlock()
+		writeJSON(w, map[string]any{"ok": false, "deleted": deleted,
+			"error": fmt.Sprintf("删了 %d 个，还有 %d 个没删掉，可能正打开着，关掉再删", deleted, len(failed))})
+		return
+	}
+	writeJSON(w, map[string]any{"ok": true, "deleted": deleted})
+}
+
+// handleDeleteSharedBatch 一次撤下勾选的多个发给手机的文件，或全部撤下。
+func (a *app) handleDeleteSharedBatch(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method", http.StatusMethodNotAllowed)
+		return
+	}
+	var body struct {
+		IDs []string `json:"ids"`
+		All bool     `json:"all"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&body); err != nil {
+		writeJSON(w, map[string]any{"ok": false, "error": "没说清撤哪些文件"})
+		return
+	}
+	want := make(map[string]bool, len(body.IDs))
+	for _, id := range body.IDs {
+		want[id] = true
+	}
+	if !body.All && len(want) == 0 {
+		writeJSON(w, map[string]any{"ok": false, "error": "还没勾选要撤下的文件"})
+		return
+	}
+	a.mu.Lock()
+	var targets, kept []fileItem
+	for _, f := range a.shared {
+		if body.All || want[f.ID] {
+			targets = append(targets, f)
+		} else {
+			kept = append(kept, f)
+		}
+	}
+	a.shared = kept
+	a.mu.Unlock()
+	for _, f := range targets {
+		_ = os.Remove(f.path)
+	}
+	writeJSON(w, map[string]any{"ok": true, "deleted": len(targets)})
+}
+
 func (a *app) handleQuit(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]any{"ok": true})
 	go func() {
@@ -824,4 +947,65 @@ func uniquePath(dir, name string) string {
 			return dst
 		}
 	}
+}
+
+// showInstance 请已运行的实例把独立窗口唤到前面；旧版没有这个接口返回 false。
+func showInstance(port int) bool {
+	client := &http.Client{Timeout: 800 * time.Millisecond}
+	resp, err := client.Get(fmt.Sprintf("http://127.0.0.1:%d/api/window/show", port))
+	if err != nil {
+		return false
+	}
+	defer resp.Body.Close()
+	return resp.StatusCode == http.StatusOK
+}
+
+func (a *app) registerShow(show func()) {
+	a.showMu.Lock()
+	a.showWindow = show
+	a.showMu.Unlock()
+}
+
+func (a *app) handleWindowShow(w http.ResponseWriter, r *http.Request) {
+	a.showMu.Lock()
+	show := a.showWindow
+	a.showMu.Unlock()
+	if show == nil {
+		http.NotFound(w, r)
+		return
+	}
+	show()
+	writeJSON(w, map[string]any{"ok": true})
+}
+
+// handleDeleteText 删除一条文字（手机发来的或电脑发的），或清空全部文字。
+func (a *app) handleDeleteText(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method", http.StatusMethodNotAllowed)
+		return
+	}
+	var body struct {
+		ID  string `json:"id"`
+		All bool   `json:"all"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 64*1024)).Decode(&body); err != nil {
+		writeJSON(w, map[string]any{"ok": false, "error": "没收到要删哪条"})
+		return
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if body.All {
+		n := len(a.texts)
+		a.texts = nil
+		writeJSON(w, map[string]any{"ok": true, "deleted": n})
+		return
+	}
+	for i, t := range a.texts {
+		if t.ID == body.ID {
+			a.texts = append(a.texts[:i], a.texts[i+1:]...)
+			writeJSON(w, map[string]any{"ok": true, "deleted": 1})
+			return
+		}
+	}
+	writeJSON(w, map[string]any{"ok": false, "error": "这条文字已经不在了"})
 }
