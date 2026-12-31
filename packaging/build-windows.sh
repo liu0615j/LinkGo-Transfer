@@ -3,7 +3,7 @@
 # 用法：packaging/build-windows.sh（成品进 ~/workspace/your_files/）
 set -euo pipefail
 
-VERSION="0.1.18"
+VERSION="0.1.23"
 EXE_NAME="LinkGo-Transfer-Windows-${VERSION}.exe"
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
@@ -21,7 +21,9 @@ fi
 OUTPUT_DIR="${OUTPUT_DIR:-$HOME/workspace/your_files}"
 mkdir -p "$ROOT/.cache/go-build" "$ROOT/.cache/gopath" "$ROOT/.cache/tmp" "$OUTPUT_DIR"
 export GOCACHE="$ROOT/.cache/go-build" GOPATH="$ROOT/.cache/gopath" \
-  TMPDIR="$ROOT/.cache/tmp" GOTMPDIR="$ROOT/.cache/tmp" GOPROXY=off CGO_ENABLED=0
+  TMPDIR="$ROOT/.cache/tmp" GOTMPDIR="$ROOT/.cache/tmp" CGO_ENABLED=0
+# 有 vendor/ 就离线用 vendored 依赖；没有（如刚克隆仓库）就按 go.mod/go.sum 下载依赖。
+if [ -d "$ROOT/vendor" ]; then export GOPROXY=off; fi
 
 APP_VERSION="$(grep -o 'AppVersion = "[^"]*"' main.go | head -1 | cut -d'"' -f2)"
 [ "$APP_VERSION" = "$VERSION" ] || { echo "错误：AppVersion=$APP_VERSION 与打包 VERSION=$VERSION 不符" >&2; exit 1; }
